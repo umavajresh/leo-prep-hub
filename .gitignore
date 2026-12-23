@@ -1,0 +1,5 @@
+.DS_Store
+node_modules/
+personal/
+*.local.json
+*.log

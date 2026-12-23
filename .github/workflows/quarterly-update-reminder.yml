@@ -1,0 +1,20 @@
+# Quarterly review reminder (runs every 3 months: Jan 1, Apr 1, Jul 1, Oct 1 at 09:00 UTC)
+# Manual workflow_dispatch is also enabled. Zero paid API calls.
+name: Quarterly Exam Prep Update Reminder
+on:
+  schedule:
+    - cron: "0 9 1 1,4,7,10 *"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  remind:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          echo "Quarterly LEO Prep Hub Review Checklist:"
+          echo "1. Check GATE (IIT organizing portal) for newly released CS & DA papers/keys."
+          echo "2. Check TCS NextStep / TCS iON, Infosys HackWithInfy, Accenture, Amazon & Microsoft career pages."
+          echo "3. Draft a validated leo-quarterly-pack-v1 JSON pack (see QUARTERLY_UPDATE_GUIDE.md)."
+          echo "4. Run node --test tests/core.test.mjs && node build.mjs."

@@ -1,0 +1,110 @@
+{
+  "schema": "leo-quarterly-pack-v2",
+  "version": "2027-Q1",
+  "releasedAt": "2027-03-23",
+  "notes": "Sample 2027-Q1 quarterly pack including a validated full-format Python 3 coding problem (constraints, 2 examples with explanations, edge cases, and matching testCases).",
+  "resources": [
+    {
+      "id": "res-gate-2027-sample-note",
+      "exam": "GATE CS & DA",
+      "title": "GATE 2027 Post-Exam Master Papers Check (IIT Madras)",
+      "type": "Quarterly Check",
+      "url": "https://gate2027.iitm.ac.in",
+      "notes": "Verify newly released 2027 CS & DA master question papers and final answer keys during Q1 review."
+    }
+  ],
+  "assessments": [
+    {
+      "id": "quarterly-2027q1-quick-check",
+      "title": "2027-Q1 Fresh Placement Quick Check",
+      "subtitle": "Original quarterly practice pack · Mixed CS & Aptitude",
+      "company": "TCS NQT",
+      "difficulty": "Medium",
+      "status": "active",
+      "sourceLabel": "Quarterly original simulation",
+      "startsAt": "23 Mar 2027",
+      "endsAt": "Open",
+      "allowRetake": true,
+      "tags": ["Quarterly", "Aptitude", "SQL"],
+      "instructions": ["Added via quarterly JSON import without erasing prior history."],
+      "sections": [
+        {
+          "id": "q27-sec1",
+          "title": "Mixed Refresh",
+          "durationMinutes": 5,
+          "includes": "MCQs",
+          "questions": [
+            {
+              "id": "q27-q1",
+              "type": "mcq",
+              "topic": "Complexity",
+              "marks": 1,
+              "prompt": "Which traversal uses a FIFO Queue data structure?",
+              "options": ["DFS", "BFS", "Inorder", "Postorder"],
+              "answer": 1,
+              "explanation": "Breadth-First Search explores nodes level-by-level using a FIFO queue."
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "codingProblems": [
+    {
+      "id": "reverse-words",
+      "code": "LEO-09",
+      "title": "Reverse Words in Sentence",
+      "difficulty": "Easy",
+      "company": "Accenture",
+      "tags": ["Strings", "Accenture", "TCS NQT"],
+      "sourceLabel": "Quarterly original problem",
+      "statement": "Read a sentence containing words separated by spaces. Reverse the order of words (collapsing extra spaces) and print them separated by a single space.",
+      "inputFormat": "Single line string s containing words and optional extra spaces.",
+      "outputFormat": "Words in reverse order joined by single spaces.",
+      "constraints": ["1 ≤ |s| ≤ 10^4", "Collapse leading, trailing, and repeated spaces"],
+      "examples": [
+        {
+          "input": "hello   world  LEO",
+          "output": "LEO world hello",
+          "explanation": "s.split() extracts ['hello', 'world', 'LEO']. Reversing gives ['LEO', 'world', 'hello']. Joining with ' ' outputs 'LEO world hello'."
+        },
+        {
+          "input": "python",
+          "output": "python",
+          "explanation": "Only one word exists: ['python']. Reversing keeps it unchanged → 'python'."
+        }
+      ],
+      "hints": [
+        "Calling s.split() with no argument automatically trims and collapses extra spaces.",
+        "Reverse using words[::-1] and join with ' '.join(...)."
+      ],
+      "edgeCases": [
+        "Single word with surrounding spaces.",
+        "Multiple spaces between words."
+      ],
+      "complexity": "O(n) time / O(n) space",
+      "testCases": [
+        { "input": "hello   world  LEO", "expected": "LEO world hello", "hidden": false },
+        { "input": "python", "expected": "python", "hidden": false },
+        { "input": "  a  b c  ", "expected": "c b a", "hidden": true }
+      ],
+      "starters": {
+        "python": "s = input()\n\n# TODO: Reverse word order collapsing extra spaces and print\n",
+        "java": "// Java draft (saved locally)\nclass Main {}\n"
+      }
+    }
+  ],
+  "dailyItems": [
+    {
+      "id": "d-mcq-2027q1",
+      "type": "mcq",
+      "badge": "Multiple Choice",
+      "topic": "SQL",
+      "marks": 1,
+      "prompt": "Which SQL command removes all rows from a table quickly while keeping the table structure?",
+      "options": ["DROP TABLE", "TRUNCATE TABLE", "ALTER TABLE", "GRANT"],
+      "answer": 1,
+      "explanation": "TRUNCATE deletes all rows and keeps the schema intact; DROP removes the table itself."
+    }
+  ]
+}
