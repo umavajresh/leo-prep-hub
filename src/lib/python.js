@@ -8,8 +8,20 @@ export function isSkulptReady() {
   return typeof window !== "undefined" && typeof window.Sk !== "undefined" && typeof window.Sk.importMainWithBody === "function";
 }
 
+export function isCspEvalError(errOrStr) {
+  const raw = errOrStr && errOrStr.toString ? errOrStr.toString() : String(errOrStr || "");
+  return /EvalError|unsafe-eval|Content Security Policy/i.test(raw);
+}
+
 function formatSkError(err, lineOffset = 0) {
   const rawOriginal = err && err.toString ? err.toString() : String(err || "Unknown Python error");
+  if (isCspEvalError(rawOriginal)) {
+    return {
+      errorType: "PreviewCSPBlocked",
+      error:
+        "This is NOT a bug in your Python code. Your embedded preview pane blocks 'unsafe-eval' (required by Skulpt 1.2.0). Open https://umavajresh.github.io/leo-prep-hub/ or double-click LEO-Prep-Hub.html directly in Chrome/Safari/Edge to run all tests live.",
+    };
+  }
   const raw = lineOffset > 0
     ? rawOriginal.replace(/\bon line (\d+)\b/gi, (_, num) => {
         const adj = Math.max(1, Number(num) - lineOffset);
@@ -160,7 +172,7 @@ export async function evaluatePythonTestCases(code, testCases, execLimitMs = 180
         : run.ok ? actual : `${run.errorType}: ${run.error}`,
       error: run.ok ? null : `${run.errorType}: ${run.error}`,
     });
-    if (!run.ok && run.errorType === "SyntaxError") break;
+    if (!run.ok && (run.errorType === "SyntaxError" || run.errorType === "PreviewCSPBlocked")) break;
   }
 
   return {

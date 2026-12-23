@@ -2766,8 +2766,20 @@ function isSkulptReady() {
   return typeof window !== "undefined" && typeof window.Sk !== "undefined" && typeof window.Sk.importMainWithBody === "function";
 }
 
+function isCspEvalError(errOrStr) {
+  const raw = errOrStr && errOrStr.toString ? errOrStr.toString() : String(errOrStr || "");
+  return /EvalError|unsafe-eval|Content Security Policy/i.test(raw);
+}
+
 function formatSkError(err, lineOffset = 0) {
   const rawOriginal = err && err.toString ? err.toString() : String(err || "Unknown Python error");
+  if (isCspEvalError(rawOriginal)) {
+    return {
+      errorType: "PreviewCSPBlocked",
+      error:
+        "This is NOT a bug in your Python code. Your embedded preview pane blocks 'unsafe-eval' (required by Skulpt 1.2.0). Open https://umavajresh.github.io/leo-prep-hub/ or double-click LEO-Prep-Hub.html directly in Chrome/Safari/Edge to run all tests live.",
+    };
+  }
   const raw = lineOffset > 0
     ? rawOriginal.replace(/\bon line (\d+)\b/gi, (_, num) => {
         const adj = Math.max(1, Number(num) - lineOffset);
@@ -2918,7 +2930,7 @@ async function evaluatePythonTestCases(code, testCases, execLimitMs = 1800) {
         : run.ok ? actual : `${run.errorType}: ${run.error}`,
       error: run.ok ? null : `${run.errorType}: ${run.error}`,
     });
-    if (!run.ok && run.errorType === "SyntaxError") break;
+    if (!run.ok && (run.errorType === "SyntaxError" || run.errorType === "PreviewCSPBlocked")) break;
   }
 
   return {
@@ -3023,7 +3035,18 @@ function runJsSandbox(code, inputStr = "", timeoutMs = 1500) {
   } catch (err) {
     const name = err && err.name ? String(err.name) : "Error";
     const msg = err && err.message ? String(err.message) : String(err);
-    parent.postMessage({ token: cfg.token, payload: { ok: false, stdout: out.join(""), errorType: name, error: msg } }, "*");
+    const isCsp = /EvalError|unsafe-eval|Content Security Policy/i.test(name + " " + msg);
+    parent.postMessage({
+      token: cfg.token,
+      payload: {
+        ok: false,
+        stdout: out.join(""),
+        errorType: isCsp ? "PreviewCSPBlocked" : name,
+        error: isCsp
+          ? "This is NOT a bug in your JS code. This embedded preview blocks 'unsafe-eval'. Open https://umavajresh.github.io/leo-prep-hub/ or double-click LEO-Prep-Hub.html directly in Chrome/Safari/Edge."
+          : msg,
+      },
+    }, "*");
   }
 })();
 <\/script></body></html>`;
@@ -3067,7 +3090,7 @@ async function evaluateJsTestCases(code, testCases, timeoutMs = 1500) {
         : run.ok ? actual : `${run.errorType}: ${run.error}`,
       error: run.ok ? null : `${run.errorType}: ${run.error}`,
     });
-    if (!run.ok && run.errorType === "SyntaxError") break;
+    if (!run.ok && (run.errorType === "SyntaxError" || run.errorType === "PreviewCSPBlocked")) break;
   }
 
   return {
@@ -9574,9 +9597,12 @@ document.addEventListener("click", async (e) => {
     const res = dLang === "python"
       ? await evaluatePythonTestCases(code, q.testCases, 1800)
       : await evaluateJsTestCases(code, q.testCases, 1500);
+    const cspHit = res.details.find((d) => typeof d.error === "string" && d.error.startsWith("PreviewCSPBlocked"));
     state.dailyResults[key] = {
       ok: res.allPassed,
-      msg: `${res.passed} / ${res.total} ${dMeta.label} tests passed (${res.totalMs}ms).`,
+      msg: cspHit
+        ? "Preview CSP blocked code execution (NOT a bug in your code). Open https://umavajresh.github.io/leo-prep-hub/ or double-click LEO-Prep-Hub.html in Chrome/Safari/Edge to run live Python 3 & JS."
+        : `${res.passed} / ${res.total} ${dMeta.label} tests passed (${res.totalMs}ms).`,
       details: res.details,
     };
     if (res.allPassed) markTodayStreakActive();

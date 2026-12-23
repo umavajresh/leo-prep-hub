@@ -3231,9 +3231,12 @@ document.addEventListener("click", async (e) => {
     const res = dLang === "python"
       ? await evaluatePythonTestCases(code, q.testCases, 1800)
       : await evaluateJsTestCases(code, q.testCases, 1500);
+    const cspHit = res.details.find((d) => typeof d.error === "string" && d.error.startsWith("PreviewCSPBlocked"));
     state.dailyResults[key] = {
       ok: res.allPassed,
-      msg: `${res.passed} / ${res.total} ${dMeta.label} tests passed (${res.totalMs}ms).`,
+      msg: cspHit
+        ? "Preview CSP blocked code execution (NOT a bug in your code). Open https://umavajresh.github.io/leo-prep-hub/ or double-click LEO-Prep-Hub.html in Chrome/Safari/Edge to run live Python 3 & JS."
+        : `${res.passed} / ${res.total} ${dMeta.label} tests passed (${res.totalMs}ms).`,
       details: res.details,
     };
     if (res.allPassed) markTodayStreakActive();

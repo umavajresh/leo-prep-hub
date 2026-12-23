@@ -89,7 +89,18 @@ export function runJsSandbox(code, inputStr = "", timeoutMs = 1500) {
   } catch (err) {
     const name = err && err.name ? String(err.name) : "Error";
     const msg = err && err.message ? String(err.message) : String(err);
-    parent.postMessage({ token: cfg.token, payload: { ok: false, stdout: out.join(""), errorType: name, error: msg } }, "*");
+    const isCsp = /EvalError|unsafe-eval|Content Security Policy/i.test(name + " " + msg);
+    parent.postMessage({
+      token: cfg.token,
+      payload: {
+        ok: false,
+        stdout: out.join(""),
+        errorType: isCsp ? "PreviewCSPBlocked" : name,
+        error: isCsp
+          ? "This is NOT a bug in your JS code. This embedded preview blocks 'unsafe-eval'. Open https://umavajresh.github.io/leo-prep-hub/ or double-click LEO-Prep-Hub.html directly in Chrome/Safari/Edge."
+          : msg,
+      },
+    }, "*");
   }
 })();
 <\/script></body></html>`;
@@ -133,7 +144,7 @@ export async function evaluateJsTestCases(code, testCases, timeoutMs = 1500) {
         : run.ok ? actual : `${run.errorType}: ${run.error}`,
       error: run.ok ? null : `${run.errorType}: ${run.error}`,
     });
-    if (!run.ok && run.errorType === "SyntaxError") break;
+    if (!run.ok && (run.errorType === "SyntaxError" || run.errorType === "PreviewCSPBlocked")) break;
   }
 
   return {

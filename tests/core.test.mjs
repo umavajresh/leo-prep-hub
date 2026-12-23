@@ -20,6 +20,7 @@ import {
   LANGUAGE_ORDER,
 } from "../src/lib/editor.js";
 import { getStarterFor } from "../src/data/starters.js";
+import { isCspEvalError } from "../src/lib/python.js";
 import { getApproachFor } from "../src/data/approaches.js";
 import { CHEAT_SHEETS } from "../src/data/cheatsheets.js";
 import {
@@ -552,4 +553,6 @@ test("Interview Approaches and Cheat Sheets cover all problems and 5 domains", (
     assert.ok(app.brute.time && app.optimal.time);
   }
   assert.deepEqual(CHEAT_SHEETS.map((s) => s.id), ["aptitude", "python", "java", "bigo", "cs"]);
+  assert.equal(isCspEvalError("EvalError: violates Content Security Policy 'unsafe-eval'"), true);
+  assert.equal(isCspEvalError("SyntaxError: bad input on line 1"), false);
 });
