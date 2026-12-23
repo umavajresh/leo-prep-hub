@@ -61,18 +61,22 @@ export function parseRoomJoinInput(rawInput) {
   return null;
 }
 
+export const DEFAULT_PUBLIC_ARENA_URL = "https://umavajresh.github.io/leo-prep-hub/";
+
 /**
- * Builds a clean shareable room link when hosted on http(s)://.
- * On non-shareable origins (about:srcdoc, file://, data:, blob:), avoids emitting
- * broken "about:srcdoc#..." links and returns the portable "#arena=..." invite token.
+ * Builds a real clickable https:// room link.
+ * Uses the current hosted http(s):// URL when available; otherwise falls back to
+ * DEFAULT_PUBLIC_ARENA_URL so pasting in Chrome opens LEO directly instead of Google Search
+ * or a broken "about:srcdoc#..." string.
  */
-export function buildShareableRoomLink(href, cfg) {
+export function buildShareableRoomLink(href, cfg, fallbackBaseUrl = DEFAULT_PUBLIC_ARENA_URL) {
   const hash = buildRoomShareHash(cfg);
   const base = String(href || "").split("#")[0];
   if (/^https?:\/\//i.test(base)) {
-    return { link: base + hash, isHostedUrl: true, hash };
+    return { link: base + hash, isHostedUrl: true, usedFallback: false, hash };
   }
-  return { link: hash, isHostedUrl: false, hash };
+  const safeFallback = String(fallbackBaseUrl || DEFAULT_PUBLIC_ARENA_URL).split("#")[0];
+  return { link: safeFallback + hash, isHostedUrl: true, usedFallback: true, hash };
 }
 
 /**

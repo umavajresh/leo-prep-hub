@@ -427,12 +427,14 @@ test("Arena: room code, share hash round-trip, Big-O heuristic, composite score 
   assert.match(code, /^LEO-[2-9]{4}$/);
   const hash = buildRoomShareHash({ roomCode: "LEO-4821", mode: "mix", durationMin: 30, difficulty: "Hard", questionCount: 3 });
   assert.deepEqual(parseRoomShareHash(hash), { roomCode: "LEO-4821", mode: "mix", durationMin: 30, difficulty: "Hard", questionCount: 3 });
-  // Ensure srcdoc / file:// origins never emit broken "about:srcdoc#..." links, and Join accepts them!
+  // Ensure srcdoc / file:// origins fall back to the live HTTPS GitHub Pages URL (never "about:srcdoc" or bare "#arena=...")
   const srcdocBuilt = buildShareableRoomLink("about:srcdoc", { roomCode: "LEO-4659", mode: "duel", durationMin: 15, difficulty: "Easy", questionCount: 2 });
-  assert.equal(srcdocBuilt.isHostedUrl, false);
-  assert.equal(srcdocBuilt.link, "#arena=LEO-4659|duel|15|Easy|2");
+  assert.equal(srcdocBuilt.isHostedUrl, true);
+  assert.equal(srcdocBuilt.usedFallback, true);
+  assert.equal(srcdocBuilt.link, "https://umavajresh.github.io/leo-prep-hub/#arena=LEO-4659|duel|15|Easy|2");
   const httpsBuilt = buildShareableRoomLink("https://example.com/LEO-Prep-Hub.html", { roomCode: "LEO-4659", mode: "duel", durationMin: 15, difficulty: "Easy", questionCount: 2 });
   assert.equal(httpsBuilt.isHostedUrl, true);
+  assert.equal(httpsBuilt.usedFallback, false);
   assert.equal(httpsBuilt.link, "https://example.com/LEO-Prep-Hub.html#arena=LEO-4659|duel|15|Easy|2");
   assert.deepEqual(parseRoomJoinInput("about:srcdoc#arena=LEO-4659|duel|15|Easy|2"), { roomCode: "LEO-4659", mode: "duel", durationMin: 15, difficulty: "Easy", questionCount: 2 });
   assert.deepEqual(parseRoomJoinInput("LEO-4659"), { roomCode: "LEO-4659" });
