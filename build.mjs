@@ -38,6 +38,7 @@ const orderedFiles = [
   "src/lib/arena.js",
   "src/lib/placement.js",
   "src/data/resources.js",
+  "src/data/blueprints.js",
   "src/data/assessments.js",
   "src/data/coding.js",
   "src/data/starters.js",

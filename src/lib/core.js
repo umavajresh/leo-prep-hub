@@ -114,8 +114,15 @@ export function gradeQuestion(question, response) {
     return { attempted: true, correct: ok, marksAwarded: ok ? marks : 0 };
   }
   if (question.type === "coding") {
-    const ok = Boolean(response && response.passed === true);
-    return { attempted: Boolean(response?.code?.trim()), correct: ok, marksAwarded: ok ? marks : 0 };
+    const attempted = Boolean(response && typeof response.code === "string" && response.code.trim());
+    if (!attempted) return { attempted: false, correct: false, marksAwarded: 0 };
+    if (Number(response.totalTests) > 0 && Number.isFinite(Number(response.passedTests))) {
+      const ratio = Math.max(0, Math.min(1, Number(response.passedTests) / Number(response.totalTests)));
+      const partial = Number((marks * ratio).toFixed(2));
+      return { attempted: true, correct: ratio === 1, marksAwarded: partial };
+    }
+    const ok = Boolean(response.passed === true);
+    return { attempted: true, correct: ok, marksAwarded: ok ? marks : 0 };
   }
   return { attempted: false, correct: false, marksAwarded: 0 };
 }

@@ -68,16 +68,60 @@ test("grading: MCQ, MSQ, numerical tolerance, fill-in-blank, negative marking", 
 
   const fill = { type: "fill", marks: 1, answer: "443" };
   assert.equal(gradeQuestion(fill, " 443 ").correct, true);
+
+  const coding = { type: "coding", marks: 20 };
+  assert.equal(gradeQuestion(coding, { code: "print(1)", passedTests: 3, totalTests: 5, passed: false }).marksAwarded, 12);
+  assert.equal(gradeQuestion(coding, { code: "print(1)", passedTests: 5, totalTests: 5, passed: true }).marksAwarded, 20);
+  assert.equal(gradeQuestion(coding, { code: "", passedTests: 0, totalTests: 5 }).attempted, false);
 });
 
-test("assessments: scoring sums sections cleanly and respects GATE negative marking", () => {
+test("assessments: GATE CS half-length totals 30 Qs / 50 Marks, negative marking & blueprints", () => {
   const gate = ASSESSMENTS.find((a) => a.id === "gate-cs-sim-1");
   const resp = { "gcs-q1": 2, "gcs-q2": 0, "gcs-q3": [0, 1, 3], "gcs-q4": "3", "gcs-q5": 1, "gcs-q6": "62" };
   const sc = scoreAssessment(gate, resp);
   assert.equal(sc.correctCount, 5);
   assert.equal(sc.wrongCount, 1);
   assert.equal(sc.earned, Number((1 - 0.67 + 2 + 2 + 2 + 2).toFixed(2)));
-  assert.equal(sc.totalMarks, 11);
+  assert.equal(sc.totalMarks, 50);
+
+  const codingIds = new Set(CODING_PROBLEMS.map((p) => p.id));
+  const active = ASSESSMENTS.filter((a) => a.status === "active");
+  assert.equal(active.length, 7);
+  const seenQ = new Set();
+  for (const a of active) {
+    assert.ok(a.realExamRef && a.realExamRef.length > 10, `${a.id} missing realExamRef`);
+    let count = 0;
+    for (const s of a.sections) {
+      for (const q of s.questions) {
+        assert.ok(!seenQ.has(q.id), `Duplicate question id ${q.id}`);
+        seenQ.add(q.id);
+        count += 1;
+        if (q.type === "coding") {
+          assert.ok(codingIds.has(q.codingProblemId), `Missing codingProblemId ${q.codingProblemId}`);
+        }
+      }
+    }
+    assert.ok(count >= 8, `${a.id} has too few questions (${count})`);
+  }
+});
+
+test("exam output-prediction snippets match declared answers via real Python 3", () => {
+  const checks = [
+    ["accenture-sim-1", "acc-t2"],
+    ["accenture-sim-1", "acc-t3"],
+    ["tcs-nqt-sim-1", "tcs-q4"],
+    ["tcs-nqt-sim-1", "tcs-a5"],
+    ["gate-da-sim-1", "gda-c10"],
+    ["infosys-sim-1", "inf-v6"],
+  ];
+  for (const [aid, qid] of checks) {
+    const assess = ASSESSMENTS.find((a) => a.id === aid);
+    const q = assess.sections.flatMap((s) => s.questions).find((x) => x.id === qid);
+    assert.ok(q && q.code, `Missing ${aid}:${qid}`);
+    const run = spawnSync("python3", ["-c", q.code], { encoding: "utf8" });
+    assert.equal(run.status, 0, `${qid} stderr: ${run.stderr}`);
+    assert.equal(run.stdout.trim(), q.options[q.answer], `${qid} expected ${q.options[q.answer]}, got ${run.stdout.trim()}`);
+  }
 });
 
 test("streak: freeze shield protects broken day and ignores future dates", () => {

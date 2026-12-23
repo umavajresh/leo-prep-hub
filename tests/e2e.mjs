@@ -348,14 +348,47 @@ for (let i = 0; i < nums.length; i++) {
   await snap(p, "hub-mobile-390.png", false);
   pass("390px mobile responsiveness verified in Battle, Arena, and Sakura themes");
 
-  // 10. Quick Assessment Gate verification
-  await p.setViewportSize({ width: 1360, height: 860 });
+  // 10. Real CBT Exam Console check (Accenture 3-Round + Live In-Exam Coding + GATE CS Palette/Calc + 1050px single-row header!)
+  await p.setViewportSize({ width: 1050, height: 760 });
   await p.getByRole("button", { name: "Practice", exact: true }).click();
+  const topbarH = await p.evaluate(() => document.querySelector(".topbar")?.getBoundingClientRect().height || 999);
+  assert.ok(topbarH <= 76, `Header wrapped onto 2 rows at 1050px (height=${topbarH})`);
+  await snap(p, "hub-laptop-1050-header.png", false);
+
+  await p.setViewportSize({ width: 1360, height: 860 });
   await p.getByRole("button", { name: "Start Assessment" }).first().click();
+  await p.getByText("Official Pattern Blueprint").waitFor();
   assert.equal(await p.locator("#start-assess-btn").isDisabled(), true);
   await p.locator("#gate-ack-box").check();
   assert.equal(await p.locator("#start-assess-btn").isDisabled(), false);
-  pass("Pre-assessment gate remains intact and unlocks on acknowledgment");
+  await p.locator("#start-assess-btn").click();
+  await p.getByRole("heading", { name: "Round 3 · Live Coding Assessment" }).waitFor();
+  await snap(p, "hub-exam-accenture-sections-1360.png", true);
+
+  // Live coding inside Round 3 of Accenture exam!
+  await p.getByRole("button", { name: "Start Section" }).nth(2).click();
+  await p.locator("#exam-code-editor").fill('s = input().strip()\nt = input().strip()\nprint("YES" if sorted(s) == sorted(t) else "NO")');
+  await p.getByRole("button", { name: "Evaluate & Save Answer" }).click();
+  await p.getByText(/4 \/ 4 tests passed/).first().waitFor({ timeout: 8000 });
+  await snap(p, "hub-exam-live-coding-1360.png", true);
+
+  // GATE CS CBT Console + NTA Palette + Virtual Calculator + Question Paper
+  await p.getByRole("button", { name: "Practice", exact: true }).click();
+  await p.getByRole("button", { name: "GATE CS", exact: true }).click();
+  await p.getByRole("button", { name: "Start Assessment" }).first().click();
+  await p.locator("#gate-ack-box").check();
+  await p.locator("#start-assess-btn").click();
+  await p.getByRole("button", { name: "Start Section" }).first().click();
+  await p.getByRole("button", { name: "Calculator", exact: true }).click();
+  for (const k of ["1", "2", "*", "5", "+", "4", "="]) {
+    await p.locator(`.calc-btn[data-key="${k}"]`).click();
+  }
+  assert.equal((await p.locator("#calc-display").textContent()).trim(), "64");
+  await p.locator(".option-btn").first().click();
+  await p.getByRole("button", { name: "Save & Next →" }).click();
+  await p.getByText("Answered (1)").waitFor();
+  await snap(p, "hub-exam-gate-cbt-1360.png", true);
+  pass("Full CBT Exam Console (Accenture 3-round + Live Coding 4/4, GATE Calc 64 + NTA Palette, 1050px single-row header) verified");
 
   assert.deepEqual(errors, []);
   console.log("\nALL E2E CHECKS PASSED with 0 errors!");

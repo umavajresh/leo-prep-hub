@@ -176,25 +176,26 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   border: 1px solid var(--border-subtle);
   border-radius: 18px;
   box-shadow: var(--shadow-card);
-  padding: 10px 18px;
+  padding: 9px 14px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
-  flex-wrap: wrap;
+  gap: 10px;
+  flex-wrap: nowrap;
 }
-.brand-box { display: flex; align-items: center; gap: 11px; text-align: left; }
-.brand-title { font-weight: 850; font-size: 19px; letter-spacing: 0.1em; line-height: 1; color: var(--text-primary); }
-.brand-sub { font-size: 11px; color: var(--text-muted); font-weight: 600; margin-top: 3px; display: block; }
-.topnav { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.brand-box { display: flex; align-items: center; gap: 9px; text-align: left; flex: none; }
+.brand-title { font-weight: 850; font-size: 18px; letter-spacing: 0.1em; line-height: 1; color: var(--text-primary); }
+.brand-sub { font-size: 10.5px; color: var(--text-muted); font-weight: 600; margin-top: 3px; display: block; white-space: nowrap; }
+.topnav { display: flex; align-items: center; gap: 2px; flex-wrap: nowrap; }
 .topnav button {
-  padding: 8px 13px;
-  border-radius: 11px;
-  font-size: 13.5px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  font-size: 13px;
   font-weight: 650;
   color: var(--text-secondary);
   border: 1px solid transparent;
   transition: background-color 140ms ease, color 140ms ease;
+  white-space: nowrap;
 }
 .topnav button:hover { background: var(--bg-secondary); color: var(--text-primary); }
 .topnav button[aria-current="page"] {
@@ -781,11 +782,75 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .test-row.fail { border-color: color-mix(in srgb, var(--danger) 42%, transparent); background: var(--danger-bg); color: var(--danger); }
 
 /* Options / Question Canvas */
+/* Authentic CBT Exam Palette (NTA / TCS iON / GATE style) */
 .q-palette { display: flex; flex-wrap: wrap; gap: 6px; }
-.q-dot { width: 32px; height: 32px; border-radius: 8px; border: 1px solid var(--border-strong); background: var(--bg-elevated); font-weight: 700; font-size: 12px; }
-.q-dot.current { background: var(--btn-bg); color: var(--on-accent); border-color: var(--btn-bg); }
+.q-dot {
+  position: relative;
+  width: 33px;
+  height: 33px;
+  border-radius: 8px;
+  border: 1.5px solid var(--border-strong);
+  background: var(--bg-elevated);
+  font-weight: 700;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.q-dot.current { background: var(--btn-bg); color: var(--on-accent); border-color: var(--btn-bg); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-primary) 35%, transparent); }
+.q-dot.not-answered { border-color: var(--danger); background: var(--danger-bg); color: var(--danger); }
 .q-dot.answered { background: var(--success-bg); border-color: var(--success); color: var(--success); }
-.q-dot.flagged { background: var(--warning-bg); border-color: var(--warning); color: var(--warning); }
+.q-dot.flagged { background: var(--warning-bg); border-color: var(--warning); color: var(--warning); border-radius: 999px; }
+.q-dot.answered-flagged { background: var(--warning-bg); border-color: var(--success); color: var(--warning); border-radius: 999px; }
+.q-dot.answered-flagged::after { content: ""; position: absolute; right: 1px; bottom: 1px; width: 7px; height: 7px; border-radius: 999px; background: var(--success); }
+.palette-legend { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; font-size: 11px; color: var(--text-secondary); }
+.legend-item { display: flex; align-items: center; gap: 5px; }
+.legend-swatch { width: 13px; height: 13px; border-radius: 4px; border: 1.5px solid var(--border-strong); flex: none; background: var(--bg-elevated); }
+.legend-swatch.ans { background: var(--success-bg); border-color: var(--success); }
+.legend-swatch.noans { background: var(--danger-bg); border-color: var(--danger); }
+.legend-swatch.flg { background: var(--warning-bg); border-color: var(--warning); border-radius: 999px; }
+.calc-widget {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 98;
+  width: 248px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  box-shadow: 0 18px 40px rgba(0,0,0,0.3);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.calc-display {
+  width: 100%;
+  text-align: right;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 18px;
+  font-weight: 700;
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--border-strong);
+  background: var(--code-bg);
+  color: var(--code-ink);
+}
+.calc-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }
+.calc-btn { padding: 8px 4px; border-radius: 8px; border: 1px solid var(--border-subtle); background: var(--bg-elevated); font-weight: 700; font-size: 13px; }
+.calc-btn:hover { background: var(--tint-soft); border-color: var(--accent-primary); }
+.calc-btn.op { background: var(--tint); color: var(--accent-primary); }
+:root[data-theme="battle"] .calc-btn.op { color: #FDA4AF; }
+.blueprint-box {
+  background: var(--tint-soft);
+  border: 1px solid color-mix(in srgb, var(--accent-primary) 26%, transparent);
+  border-radius: 11px;
+  padding: 9px 11px;
+  font-size: 11.8px;
+  color: var(--text-secondary);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.blueprint-box strong { color: var(--text-primary); }
 .option-list { display: flex; flex-direction: column; gap: 8px; }
 .option-btn {
   width: 100%;
@@ -1050,12 +1115,17 @@ table.data-table { width: 100%; border-collapse: collapse; font-size: 13px; }
 }
 
 /* Responsive */
+@media (max-width: 1220px) {
+  .brand-sub, .profile-name, .profile-meta { display: none; }
+  .topnav button { padding: 7px 8px; font-size: 12.5px; }
+}
 @media (max-width: 1120px) {
   .assess-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .coding-grid { grid-template-columns: 1fr; }
   .progress-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 880px) {
+  .topbar { flex-wrap: wrap; }
   .split-shell { grid-template-columns: 1fr; }
   .sidebar { position: static; max-height: none; }
   .maple-anchor { aspect-ratio: 21 / 7; }

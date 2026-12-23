@@ -51,6 +51,7 @@ import {
   SPACED_INTERVALS_DAYS,
 } from "./lib/placement.js";
 import { ASSESSMENTS } from "./data/assessments.js";
+import { EXAM_BLUEPRINTS } from "./data/blueprints.js";
 import { CODING_PROBLEMS } from "./data/coding.js";
 import { getStarterFor } from "./data/starters.js";
 import { getApproachFor } from "./data/approaches.js";
@@ -187,6 +188,14 @@ const ui = {
   questionOpenedAt: null,
   questionElapsed: {}, // { [qId]: sec }
   flaggedQuestions: {},
+  visitedQuestions: {},
+  examPaperOpen: false,
+  examCodeLang: {}, // { [qId]: "python" | "javascript" }
+  examCodeRun: {}, // { [qId]: runOutput }
+  examCodeBusy: null,
+  calcOpen: false,
+  calcExpr: "",
+  calcResult: "",
   // Coding Studio
   codeSearch: "",
   codeCompany: "All",
@@ -465,6 +474,11 @@ function beginAssessment(assessmentId) {
     score: null,
   };
   saveState();
+  ui.visitedQuestions = {};
+  ui.flaggedQuestions = {};
+  ui.examCodeRun = {};
+  ui.examPaperOpen = false;
+  ui.calcOpen = false;
   ui.activeAssessmentId = assessmentId;
   ui.practiceStage = "sections";
   ui.activeSectionId = null;
@@ -1057,6 +1071,8 @@ function renderPractice() {
                       <div class="metric-mini"><span class="metric-box">★</span><span><small>Marks</small><strong>${t.marks}</strong></span></div>
                     </div>
 
+                    ${a.realExamRef ? `<div class="blueprint-box"><strong>Real 2025–26 Pattern:</strong><span>${esc(a.realExamRef)}</span></div>` : ""}
+
                     <div class="date-row">
                       <div>Starts at:<strong>${esc(a.startsAt)}</strong></div>
                       <div>Ends at:<strong>${esc(a.endsAt)}</strong></div>
@@ -1125,6 +1141,7 @@ function renderAssessmentGate() {
   const t = assessmentTotals(assess);
   const online = navigator.onLine !== false;
   const att = state.attempts[assess.id];
+  const bp = EXAM_BLUEPRINTS[assess.company];
   return `
     <div class="split-shell">
       <aside class="sidebar">
@@ -1136,7 +1153,16 @@ function renderAssessmentGate() {
           <span>Questions: ${t.questions}</span>
           <span>Total Marks: ${t.marks}</span>
           <span>Total Duration: ${t.minutes} min</span>
+          ${assess.allowCalculator ? `<span>Virtual Calc: Enabled</span>` : ""}
         </div>
+        ${bp ? `
+          <div class="blueprint-box">
+            <strong>Official Pattern Blueprint</strong>
+            <span>${esc(bp.label)}</span>
+            <span>${esc(bp.sectionsSummary)}</span>
+            <span><strong>Marking:</strong> ${esc(bp.negativeMarking)}</span>
+          </div>
+        ` : ""}
         <p class="muted" style="font-size:12px;">Review the instructions, complete the checks, then start your assessment.</p>
       </aside>
 
@@ -1260,33 +1286,123 @@ function renderSectionDashboard() {
   `;
 }
 
+function isQuestionAnswered(resp) {
+  if (resp === undefined || resp === null || resp === "") return false;
+  if (Array.isArray(resp)) return resp.length > 0;
+  if (typeof resp === "object") return Boolean(resp.code && resp.code.trim());
+  return true;
+}
+
+function safeCalcEval(expr) {
+  const tokens = String(expr || "").replace(/\s+/g, "").match(/(\d+(?:\.\d+)?|[+\-*/()])/g);
+  if (!tokens || tokens.join("") !== String(expr || "").replace(/\s+/g, "")) return "Err";
+  let pos = 0;
+  function parseExpr() {
+    let left = parseTerm();
+    while (tokens[pos] === "+" || tokens[pos] === "-") {
+      const op = tokens[pos++];
+      const right = parseTerm();
+      left = op === "+" ? left + right : left - right;
+    }
+    return left;
+  }
+  function parseTerm() {
+    let left = parseFactor();
+    while (tokens[pos] === "*" || tokens[pos] === "/") {
+      const op = tokens[pos++];
+      const right = parseFactor();
+      left = op === "*" ? left * right : left / right;
+    }
+    return left;
+  }
+  function parseFactor() {
+    if (tokens[pos] === "-") { pos++; return -parseFactor(); }
+    if (tokens[pos] === "(") {
+      pos++;
+      const v = parseExpr();
+      if (tokens[pos] === ")") pos++;
+      return v;
+    }
+    const num = Number(tokens[pos++]);
+    if (!Number.isFinite(num)) throw new Error("bad");
+    return num;
+  }
+  try {
+    const val = parseExpr();
+    if (pos !== tokens.length || !Number.isFinite(val)) return "Err";
+    return String(Number(val.toFixed(6)));
+  } catch {
+    return "Err";
+  }
+}
+
 function renderQuestionCanvas() {
   const assess = allAssessments().find((a) => a.id === ui.activeAssessmentId);
   const att = state.attempts[ui.activeAssessmentId];
   const sec = assess?.sections.find((s) => s.id === ui.activeSectionId);
   if (!assess || !att || !sec) return "";
   const q = sec.questions[ui.activeQuestionIndex] || sec.questions[0];
+  ui.visitedQuestions[q.id] = true;
   const resp = att.responses[q.id];
   const remSec = Math.max(0, Math.ceil((att.sectionEndsAt[sec.id] - Date.now()) / 1000));
   const remTotal = Math.max(0, Math.ceil((att.totalEndsAt - Date.now()) / 1000));
 
+  let cntAns = 0, cntNotAns = 0, cntMarked = 0, cntNotVisited = 0;
+  for (const item of sec.questions) {
+    const ans = isQuestionAnswered(att.responses[item.id]);
+    const flg = Boolean(ui.flaggedQuestions[item.id]);
+    const vis = Boolean(ui.visitedQuestions[item.id]);
+    if (flg) cntMarked += 1;
+    if (ans) cntAns += 1;
+    else if (vis) cntNotAns += 1;
+    else cntNotVisited += 1;
+  }
+
+  const isChoice = q.type === "mcq" || q.type === "output" || q.type === "debug" || q.type === "sql";
+  const codingProb = q.type === "coding" ? allCoding().find((p) => p.id === q.codingProblemId) : null;
+  const examLang = q.type === "coding" ? (ui.examCodeLang[q.id] === "javascript" ? "javascript" : "python") : "python";
+  const examCode = codingProb
+    ? (resp && resp.lang === examLang && typeof resp.code === "string" ? resp.code : (state.codingDrafts[`exam:${q.id}:${examLang}`] ?? getStarterFor(codingProb, examLang)))
+    : "";
+  const examRun = ui.examCodeRun[q.id];
+
   return `
     <div class="split-shell">
       <aside class="sidebar">
-        ${renderMapleAnchor()}
         <div class="side-title">${esc(sec.title)}</div>
         <div class="side-highlight">
           <strong>Section Timer</strong>
           <span id="sec-timer-pill" class="timer-pill" style="text-align:center;">${formatClock(remSec)}</span>
           <span class="muted" style="font-size:12px;">Total left: <span id="total-timer-pill">${formatClock(remTotal)}</span></span>
         </div>
+
+        <div class="palette-legend" aria-label="Question palette status counts">
+          <span class="legend-item"><span class="legend-swatch ans"></span>Answered (${cntAns})</span>
+          <span class="legend-item"><span class="legend-swatch noans"></span>Not Ans (${cntNotAns})</span>
+          <span class="legend-item"><span class="legend-swatch flg"></span>Marked (${cntMarked})</span>
+          <span class="legend-item"><span class="legend-swatch"></span>Not Visited (${cntNotVisited})</span>
+        </div>
+
         <div class="q-palette" aria-label="Question navigator">
           ${sec.questions.map((item, i) => {
-            const ans = att.responses[item.id] !== undefined && att.responses[item.id] !== "" && (!Array.isArray(att.responses[item.id]) || att.responses[item.id].length > 0);
+            const ans = isQuestionAnswered(att.responses[item.id]);
             const flg = Boolean(ui.flaggedQuestions[item.id]);
-            return `<button type="button" class="q-dot ${i === ui.activeQuestionIndex ? "current" : flg ? "flagged" : ans ? "answered" : ""}" data-action="jump-q" data-idx="${i}">${i + 1}</button>`;
+            const vis = Boolean(ui.visitedQuestions[item.id]);
+            const cls = i === ui.activeQuestionIndex
+              ? "current"
+              : flg && ans ? "answered-flagged"
+              : flg ? "flagged"
+              : ans ? "answered"
+              : vis ? "not-answered" : "";
+            return `<button type="button" class="q-dot ${cls}" data-action="jump-q" data-idx="${i}">${i + 1}</button>`;
           }).join("")}
         </div>
+
+        <div class="row" style="gap:6px;">
+          <button type="button" class="btn-ghost" style="flex:1;justify-content:center;" data-action="toggle-exam-paper">Question Paper</button>
+          ${assess.allowCalculator ? `<button type="button" class="btn-ghost" style="flex:1;justify-content:center;" data-action="toggle-calc">Calculator</button>` : ""}
+        </div>
+
         <button type="button" class="btn btn-tint btn-block btn-sm" data-action="submit-section">Submit Section</button>
         <button type="button" class="btn-ghost btn-block" data-action="back-sections" style="justify-content:center;">← Sections Overview</button>
       </aside>
@@ -1297,56 +1413,126 @@ function renderQuestionCanvas() {
             <span class="badge badge-tint">Q${ui.activeQuestionIndex + 1} / ${sec.questions.length}</span>
             <span class="badge">${esc(q.type.toUpperCase())}</span>
             <span class="badge">${esc(q.topic)}</span>
-            <span class="badge">${q.marks ?? 1} Mark(s)${q.negativeMarks ? ` · −${q.negativeMarks} wrong` : ""}</span>
+            <span class="badge">+${q.marks ?? 1} Mark(s)${q.negativeMarks ? ` · −${q.negativeMarks} wrong` : " · 0 neg"}</span>
           </div>
           <span class="muted">Auto-saved ✓</span>
         </div>
 
-        <h2 style="font-size:18.5px;font-weight:750;line-height:1.42;">${esc(q.prompt)}</h2>
-        ${q.code ? `<pre class="code-pre"><code>${esc(q.code)}</code></pre>` : ""}
-
-        ${(q.type === "mcq" || q.type === "output" || q.type === "debug") ? `
-          <div class="option-list">
-            ${q.options.map((opt, idx) => `
-              <button type="button" class="option-btn ${Number(resp) === idx ? "selected" : ""}" data-action="pick-mcq" data-qid="${esc(q.id)}" data-idx="${idx}">
-                <span class="opt-key">${"ABCD"[idx]}</span>
-                <span>${esc(opt)}</span>
-              </button>
-            `).join("")}
-          </div>
-        ` : q.type === "msq" ? `
-          <div class="option-list">
-            <p class="muted">Select ALL correct options:</p>
-            ${q.options.map((opt, idx) => {
-              const sel = Array.isArray(resp) && resp.includes(idx);
-              return `
-                <button type="button" class="option-btn ${sel ? "selected" : ""}" data-action="pick-msq" data-qid="${esc(q.id)}" data-idx="${idx}">
-                  <span class="opt-key">${sel ? "✓" : "ABCD"[idx]}</span>
-                  <span>${esc(opt)}</span>
-                </button>
-              `;
-            }).join("")}
+        ${q.type === "coding" && codingProb ? `
+          <h2 style="font-size:20px;font-weight:800;">${esc(codingProb.code)}: ${esc(codingProb.title)}</h2>
+          <p class="muted">${esc(q.prompt)}</p>
+          <div class="coding-grid">
+            <div class="stack-sm">
+              ${renderCodingSpecBlock(codingProb, "coding")}
+            </div>
+            <div class="stack-sm">
+              <div class="editor-toolbar">
+                <div class="lang-select-group">
+                  <select id="exam-lang-select" class="select lang-select" data-qid="${esc(q.id)}" aria-label="Exam coding language">
+                    <option value="python" ${examLang === "python" ? "selected" : ""}>Python 3 (Live)</option>
+                    <option value="javascript" ${examLang === "javascript" ? "selected" : ""}>JavaScript (Live)</option>
+                  </select>
+                  <span class="runtime-badge live"><span class="runtime-dot"></span>${examLang === "python" ? "Skulpt 1.2.0" : "Sandboxed JS"}</span>
+                </div>
+              </div>
+              <textarea id="exam-code-editor" class="textarea-code" data-qid="${esc(q.id)}" data-lang="${esc(examLang)}" spellcheck="false" aria-label="Exam coding editor">${esc(examCode)}</textarea>
+              <div class="row">
+                <button type="button" class="btn btn-secondary btn-sm" data-action="exam-run-sample" data-qid="${esc(q.id)}" data-pid="${esc(codingProb.id)}" ${ui.examCodeBusy === q.id ? "disabled" : ""}>${ui.examCodeBusy === q.id ? "Running…" : "▶ Run Sample"}</button>
+                <button type="button" class="btn btn-primary btn-sm" data-action="exam-eval-code" data-qid="${esc(q.id)}" data-pid="${esc(codingProb.id)}" ${ui.examCodeBusy === q.id ? "disabled" : ""}>Evaluate &amp; Save Answer</button>
+              </div>
+              ${resp && typeof resp === "object" && resp.totalTests ? `<div class="notice ${resp.passed ? "ok" : "warn"}">Saved evaluation: <strong>${resp.passedTests} / ${resp.totalTests} tests passed</strong> (${Number((q.marks * resp.passedTests / resp.totalTests).toFixed(2))} / ${q.marks} marks)</div>` : ""}
+              ${examRun ? `<pre class="code-pre">${esc(examRun.ok ? (examRun.stdout || "(no output)") : `${examRun.errorType}: ${examRun.error}`)}</pre>` : ""}
+            </div>
           </div>
         ` : `
-          <div class="stack-sm">
-            <label for="num-input" style="font-weight:700;font-size:13.5px;">Enter your answer:</label>
-            <input id="num-input" class="input" type="text" data-qid="${esc(q.id)}" value="${esc(resp ?? "")}" placeholder="Type exact numerical or text answer..." style="max-width:320px;" />
-          </div>
+          <h2 style="font-size:18.5px;font-weight:750;line-height:1.42;">${esc(q.prompt)}</h2>
+          ${q.code ? `<pre class="code-pre"><code>${esc(q.code)}</code></pre>` : ""}
+
+          ${isChoice ? `
+            <div class="option-list">
+              ${q.options.map((opt, idx) => `
+                <button type="button" class="option-btn ${Number(resp) === idx ? "selected" : ""}" data-action="pick-mcq" data-qid="${esc(q.id)}" data-idx="${idx}">
+                  <span class="opt-key">${"ABCD"[idx]}</span>
+                  <span>${esc(opt)}</span>
+                </button>
+              `).join("")}
+            </div>
+          ` : q.type === "msq" ? `
+            <div class="option-list">
+              <p class="muted">Select ALL correct options (zero negative marking, no partial credit):</p>
+              ${q.options.map((opt, idx) => {
+                const sel = Array.isArray(resp) && resp.includes(idx);
+                return `
+                  <button type="button" class="option-btn ${sel ? "selected" : ""}" data-action="pick-msq" data-qid="${esc(q.id)}" data-idx="${idx}">
+                    <span class="opt-key">${sel ? "✓" : "ABCD"[idx]}</span>
+                    <span>${esc(opt)}</span>
+                  </button>
+                `;
+              }).join("")}
+            </div>
+          ` : `
+            <div class="stack-sm">
+              <label for="num-input" style="font-weight:700;font-size:13.5px;">Enter your numerical answer (NAT):</label>
+              <input id="num-input" class="input" type="text" data-qid="${esc(q.id)}" value="${esc(resp ?? "")}" placeholder="Type exact numerical answer..." style="max-width:320px;" />
+            </div>
+          `}
         `}
 
         <div class="row-between" style="border-top:1px solid var(--border-subtle);padding-top:14px;">
           <div class="row">
-            <button type="button" class="btn-ghost" data-action="flag-q" data-qid="${esc(q.id)}">${ui.flaggedQuestions[q.id] ? "Unflag" : "Mark for review"}</button>
-            <button type="button" class="btn-ghost" data-action="clear-q" data-qid="${esc(q.id)}">Clear</button>
+            <button type="button" class="btn-ghost" data-action="mark-next" data-qid="${esc(q.id)}">${ui.flaggedQuestions[q.id] ? "Unmark & Next" : "Mark for Review & Next"}</button>
+            <button type="button" class="btn-ghost" data-action="clear-q" data-qid="${esc(q.id)}">Clear Response</button>
           </div>
           <div class="row">
             <button type="button" class="btn btn-secondary btn-sm" data-action="prev-q" ${ui.activeQuestionIndex === 0 ? "disabled" : ""}>← Prev</button>
             ${ui.activeQuestionIndex < sec.questions.length - 1
-              ? `<button type="button" class="btn btn-primary btn-sm" data-action="next-q">Next →</button>`
+              ? `<button type="button" class="btn btn-primary btn-sm" data-action="next-q">Save &amp; Next →</button>`
               : `<button type="button" class="btn btn-primary btn-sm" data-action="submit-section">Submit Section</button>`}
           </div>
         </div>
       </article>
+    </div>
+  `;
+}
+
+function renderExamPaperModal() {
+  if (!ui.examPaperOpen || ui.tab !== "practice" || ui.practiceStage !== "question") return "";
+  const assess = allAssessments().find((a) => a.id === ui.activeAssessmentId);
+  const sec = assess?.sections.find((s) => s.id === ui.activeSectionId);
+  if (!sec) return "";
+  return `
+    <div class="modal-bg" data-action="close-exam-paper" role="dialog" aria-modal="true" aria-label="Question paper overview">
+      <div class="card modal-box stack" style="width:min(760px,100%);">
+        <div class="row-between">
+          <h2 style="font-size:19px;font-weight:800;">Question Paper — ${esc(sec.title)}</h2>
+          <button type="button" class="btn-icon" data-action="toggle-exam-paper" aria-label="Close question paper">✕</button>
+        </div>
+        <div class="stack-sm">
+          ${sec.questions.map((item, i) => `
+            <button type="button" class="card-soft" style="text-align:left;cursor:pointer;" data-action="jump-q" data-idx="${i}">
+              <div class="row-between"><span class="badge">Q${i + 1} · ${esc(item.type.toUpperCase())} · ${esc(item.topic)}</span><span class="muted">+${item.marks ?? 1}m</span></div>
+              <div style="font-size:13.5px;margin-top:4px;color:var(--text-primary);">${esc(item.prompt)}</div>
+            </button>
+          `).join("")}
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function renderCalcWidget() {
+  if (!ui.calcOpen || ui.tab !== "practice" || ui.practiceStage !== "question") return "";
+  const keys = ["7", "8", "9", "/", "4", "5", "6", "*", "1", "2", "3", "-", "0", ".", "(", ")", "C", "⌫", "=", "+"];
+  return `
+    <div class="calc-widget" role="dialog" aria-label="Virtual exam calculator">
+      <div class="row-between">
+        <strong style="font-size:12.5px;">Virtual Calculator</strong>
+        <button type="button" class="io-mini-btn" data-action="toggle-calc">Close</button>
+      </div>
+      <div class="calc-display" id="calc-display">${esc(ui.calcResult || ui.calcExpr || "0")}</div>
+      <div class="calc-grid">
+        ${keys.map((k) => `<button type="button" class="calc-btn ${["+", "-", "*", "/", "="].includes(k) ? "op" : ""}" data-action="calc-key" data-key="${k}">${k}</button>`).join("")}
+      </div>
     </div>
   `;
 }
@@ -1391,18 +1577,21 @@ function renderAssessmentResult() {
 
         <div class="stack">
           ${assess.sections.map((s) => s.questions.map((q, i) => {
-            const g = gradeQuestion(q, att.responses[q.id]);
-            const cls = !g.attempted ? "warn" : g.correct ? "ok" : "bad";
-            const ansText = Array.isArray(q.answer) ? q.answer.map((x) => q.options[x]).join(", ") : q.options ? q.options[q.answer] : String(q.answer);
+            const respVal = att.responses[q.id];
+            const g = gradeQuestion(q, respVal);
+            const cls = !g.attempted ? "warn" : g.correct ? "ok" : (g.marksAwarded > 0 ? "warn" : "bad");
+            const ansText = q.type === "coding"
+              ? `${respVal?.passedTests ?? 0}/${respVal?.totalTests ?? 0} test cases passed`
+              : Array.isArray(q.answer) ? q.answer.map((x) => q.options[x]).join(", ") : q.options ? q.options[q.answer] : String(q.answer);
             return `
               <article class="card stack-sm">
                 <div class="row-between">
                   <span class="badge">${esc(s.title)} · Q${i + 1} (${esc(q.topic)})</span>
-                  <span class="badge badge-${cls}">${!g.attempted ? "Skipped" : g.correct ? `Correct (+${g.marksAwarded})` : `Wrong (${g.marksAwarded})`}</span>
+                  <span class="badge badge-${cls}">${!g.attempted ? "Skipped" : g.correct ? `Correct (+${g.marksAwarded})` : g.marksAwarded > 0 ? `Partial (+${g.marksAwarded})` : `Wrong (${g.marksAwarded})`}</span>
                 </div>
                 <strong>${esc(q.prompt)}</strong>
                 ${q.code ? `<pre class="code-pre"><code>${esc(q.code)}</code></pre>` : ""}
-                <p class="muted"><strong>Answer:</strong> ${esc(ansText)} — ${esc(q.explanation)}</p>
+                <p class="muted"><strong>${q.type === "coding" ? "Result" : "Answer"}:</strong> ${esc(ansText)}${q.explanation ? ` — ${esc(q.explanation)}` : ""}</p>
               </article>
             `;
           }).join("")).join("")}
@@ -2509,6 +2698,8 @@ function render() {
     </div>
     ${renderUpdateModal()}
     ${renderCheatDrawer()}
+    ${renderExamPaperModal()}
+    ${renderCalcWidget()}
   `;
   const mapleCanvas = document.getElementById("leo-maple-canvas");
   if (mapleCanvas) mountMapleCanvas(mapleCanvas, state.theme);
@@ -2770,8 +2961,66 @@ document.addEventListener("click", async (e) => {
   } else if (act === "back-sections") {
     ui.practiceStage = "sections";
     render();
+  } else if (act === "toggle-exam-paper") {
+    ui.examPaperOpen = !ui.examPaperOpen;
+    render();
+  } else if (act === "close-exam-paper") {
+    if (e.target.classList.contains("modal-bg")) { ui.examPaperOpen = false; render(); }
+  } else if (act === "toggle-calc") {
+    ui.calcOpen = !ui.calcOpen;
+    render();
+  } else if (act === "calc-key") {
+    const k = btn.dataset.key;
+    if (k === "C") { ui.calcExpr = ""; ui.calcResult = ""; }
+    else if (k === "⌫") { ui.calcResult = ""; ui.calcExpr = ui.calcExpr.slice(0, -1); }
+    else if (k === "=") { ui.calcResult = safeCalcEval(ui.calcExpr || ui.calcResult || "0"); ui.calcExpr = ui.calcResult === "Err" ? "" : ui.calcResult; }
+    else { if (ui.calcResult && /\d|\./.test(k)) { ui.calcExpr = ""; ui.calcResult = ""; } ui.calcResult = ""; ui.calcExpr += k; }
+    const d = document.getElementById("calc-display");
+    if (d) d.textContent = ui.calcResult || ui.calcExpr || "0";
+  } else if (act === "mark-next") {
+    const qid = btn.dataset.qid;
+    ui.flaggedQuestions[qid] = !ui.flaggedQuestions[qid];
+    const assess = allAssessments().find((a) => a.id === ui.activeAssessmentId);
+    const sec = assess?.sections.find((s) => s.id === ui.activeSectionId);
+    if (sec && ui.activeQuestionIndex < sec.questions.length - 1) ui.activeQuestionIndex += 1;
+    ui.questionOpenedAt = Date.now();
+    render();
+  } else if (act === "exam-run-sample") {
+    const qid = btn.dataset.qid;
+    const prob = allCoding().find((p) => p.id === btn.dataset.pid);
+    if (!prob) return;
+    const lang = ui.examCodeLang[qid] === "javascript" ? "javascript" : "python";
+    const code = document.getElementById("exam-code-editor")?.value ?? "";
+    state.codingDrafts[`exam:${qid}:${lang}`] = code;
+    saveState();
+    ui.examCodeBusy = qid;
+    render();
+    ui.examCodeRun[qid] = lang === "python"
+      ? await runPythonSkulpt(code, prob.examples?.[0]?.input ?? "", 1800)
+      : await runJsSandbox(code, prob.examples?.[0]?.input ?? "", 1500);
+    ui.examCodeBusy = null;
+    render();
+  } else if (act === "exam-eval-code") {
+    const qid = btn.dataset.qid;
+    const prob = allCoding().find((p) => p.id === btn.dataset.pid);
+    const att = state.attempts[ui.activeAssessmentId];
+    if (!prob || !att) return;
+    const lang = ui.examCodeLang[qid] === "javascript" ? "javascript" : "python";
+    const code = document.getElementById("exam-code-editor")?.value ?? "";
+    state.codingDrafts[`exam:${qid}:${lang}`] = code;
+    ui.examCodeBusy = qid;
+    render();
+    const res = lang === "python"
+      ? await evaluatePythonTestCases(code, prob.testCases, 1800)
+      : await evaluateJsTestCases(code, prob.testCases, 1500);
+    att.responses[qid] = { code, lang, passed: res.allPassed, passedTests: res.passed, totalTests: res.total };
+    saveState();
+    ui.examCodeBusy = null;
+    showToast(`Evaluated & saved: ${res.passed} / ${res.total} tests passed.`);
+    render();
   } else if (act === "jump-q") {
     ui.activeQuestionIndex = Number(btn.dataset.idx);
+    ui.examPaperOpen = false;
     ui.questionOpenedAt = Date.now();
     render();
   } else if (act === "prev-q") {
@@ -3072,6 +3321,14 @@ document.addEventListener("change", (e) => {
     ui.gateAck = Boolean(e.target.checked);
     const btn = document.getElementById("start-assess-btn");
     if (btn) btn.disabled = !ui.gateAck;
+  } else if (e.target.id === "exam-lang-select") {
+    const qid = e.target.dataset.qid;
+    const ed = document.getElementById("exam-code-editor");
+    if (ed) state.codingDrafts[`exam:${qid}:${ui.examCodeLang[qid] === "javascript" ? "javascript" : "python"}`] = ed.value;
+    ui.examCodeLang[qid] = e.target.value === "javascript" ? "javascript" : "python";
+    delete ui.examCodeRun[qid];
+    saveState();
+    render();
   } else if (e.target.id === "code-company") {
     ui.codeCompany = e.target.value;
     render();
@@ -3199,6 +3456,16 @@ document.addEventListener("input", (e) => {
     ui.arena.drafts[`${ui.arena.activePlayerIdx}:${ui.arena.lang}`] = e.target.value;
   } else if (e.target.id === "arena-join-input") {
     ui.arena.joinInput = e.target.value;
+  } else if (e.target.id === "exam-code-editor") {
+    const qid = e.target.dataset.qid;
+    const lang = ui.examCodeLang[qid] === "javascript" ? "javascript" : "python";
+    state.codingDrafts[`exam:${qid}:${lang}`] = e.target.value;
+    const att = state.attempts[ui.activeAssessmentId];
+    if (att) {
+      const prev = typeof att.responses[qid] === "object" && att.responses[qid] ? att.responses[qid] : {};
+      att.responses[qid] = { ...prev, code: e.target.value, lang };
+    }
+    saveState();
   } else if (e.target.id === "code-editor") {
     state.codingDrafts[`${ui.activeProblemId}:${normalizeLang(state.codingLang)}`] = e.target.value;
     saveState();
@@ -3229,7 +3496,7 @@ document.addEventListener("keydown", (e) => {
     render();
     return;
   }
-  const isCodeEl = e.target && (e.target.id === "code-editor" || e.target.id === "arena-code-editor" || Boolean(e.target.dataset?.dailyCode));
+  const isCodeEl = e.target && (e.target.id === "code-editor" || e.target.id === "arena-code-editor" || e.target.id === "exam-code-editor" || Boolean(e.target.dataset?.dailyCode));
   if (!isCodeEl || e.isComposing) return;
   const el = e.target;
   const lang = normalizeLang(el.dataset?.lang || state.codingLang);
@@ -3246,7 +3513,7 @@ document.addEventListener("keydown", (e) => {
 });
 
 document.addEventListener("paste", (e) => {
-  const isCodeEl = e.target && (e.target.id === "code-editor" || e.target.id === "arena-code-editor" || Boolean(e.target.dataset?.dailyCode));
+  const isCodeEl = e.target && (e.target.id === "code-editor" || e.target.id === "arena-code-editor" || e.target.id === "exam-code-editor" || Boolean(e.target.dataset?.dailyCode));
   if (!isCodeEl) return;
   const pasted = e.clipboardData ? e.clipboardData.getData("text/plain") : "";
   if (!pasted) return;
